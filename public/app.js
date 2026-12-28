@@ -3,6 +3,9 @@ const state = {
   categories: [],
   sources: [],
   articles: [],
+  fallbackImages: [],
+  fallbackImageMap: {},
+  fallbackDeckIndex: 0,
   bookmarks: JSON.parse(localStorage.getItem('tp_bookmarks') || '[]'),
   selectedCategoryId: '',
   selectedSourceId: '',
@@ -49,7 +52,10 @@ function applyTheme(theme) {
   document.getElementById('themeIcon').innerHTML = theme === 'dark' ? SUN_SVG : MOON_SVG;
   document.getElementById('menuThemeLabel').textContent = theme === 'dark' ? 'Dark' : 'Light';
   const meta = document.getElementById('themeColorMeta');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#16161a' : '#ffffff');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#090b10' : '#ffffff');
+  if (typeof window.triggerCircuitPulse === 'function') {
+    window.triggerCircuitPulse();
+  }
 }
 
 function toggleTheme() {
@@ -111,6 +117,31 @@ function toggleBookmark(article) {
   }
 }
 
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function pickFallbackImage(article) {
+  if (!state.fallbackImages.length) return null;
+  const key = String(article.id);
+  if (state.fallbackImageMap[key]) return state.fallbackImageMap[key];
+
+  // Deal from a shuffled deck so all 15 photos appear before any repeats (never adjacent duplicates!)
+  const img = state.fallbackImages[state.fallbackDeckIndex % state.fallbackImages.length];
+  state.fallbackDeckIndex += 1;
+  state.fallbackImageMap[key] = img;
+  return img;
+}
+
+function getArticleImage(article) {
+  return article.image_url || pickFallbackImage(article);
+}
+
 function buildFallbackCover(article) {
   const cat = esc(article.category_label || 'TECH ALERT');
   const src = esc(article.source_name || 'TechPulse');
@@ -152,8 +183,10 @@ function renderHero() {
     <div class="hero-track">
       ${heroItems
         .map((a) => {
-          const thumb = a.image_url
-            ? `<img class="hero-thumb" src="${esc(a.image_url)}" alt="" onerror="this.parentElement.innerHTML=this.dataset.fb" data-fb="${esc(buildFallbackCover(a))}" />`
+          const imgSrc = getArticleImage(a);
+          const fallbackSrc = pickFallbackImage(a);
+          const thumb = imgSrc
+            ? `<img class="hero-thumb" src="${esc(imgSrc)}" alt="" onerror="if(this.dataset.fbimg && !this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fbimg;}else{this.parentElement.innerHTML=this.dataset.fb;}" data-fbimg="${esc(fallbackSrc || '')}" data-fb="${esc(buildFallbackCover(a))}" />`
             : buildFallbackCover(a);
           return `
             <div class="hero-slide">
@@ -247,8 +280,10 @@ function renderFeed() {
   feedEl.innerHTML = displayList
     .map((a) => {
       const saved = isBookmarked(a.id);
-      const thumb = a.image_url
-        ? `<img src="${esc(a.image_url)}" alt="" loading="lazy" onerror="this.parentElement.innerHTML=this.dataset.fb" data-fb="${esc(buildFallbackCover(a))}" />`
+      const imgSrc = getArticleImage(a);
+      const fallbackSrc = pickFallbackImage(a);
+      const thumb = imgSrc
+        ? `<img src="${esc(imgSrc)}" alt="" loading="lazy" onerror="if(this.dataset.fbimg && !this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fbimg;}else{this.parentElement.innerHTML=this.dataset.fb;}" data-fbimg="${esc(fallbackSrc || '')}" data-fb="${esc(buildFallbackCover(a))}" />`
         : buildFallbackCover(a);
 
       return `
@@ -306,8 +341,10 @@ function openDetail(article) {
     .slice(0, 2)
     .toUpperCase();
 
-  const detailHero = article.image_url
-    ? `<div class="detail-image-wrap"><img class="detail-image" src="${esc(article.image_url)}" alt="" onerror="this.parentElement.innerHTML=this.dataset.fb" data-fb="${esc(buildFallbackCover(article))}" /></div>`
+  const detailImgSrc = getArticleImage(article);
+  const detailFbSrc = pickFallbackImage(article);
+  const detailHero = detailImgSrc
+    ? `<div class="detail-image-wrap"><img class="detail-image" src="${esc(detailImgSrc)}" alt="" onerror="if(this.dataset.fbimg && !this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fbimg;}else{this.parentElement.innerHTML=this.dataset.fb;}" data-fbimg="${esc(detailFbSrc || '')}" data-fb="${esc(buildFallbackCover(article))}" /></div>`
     : `<div class="detail-image-wrap">${buildFallbackCover(article)}</div>`;
 
   detailBody.innerHTML = `
@@ -441,14 +478,19 @@ async function initData() {
   document.getElementById('todayDate').textContent = formatEditorialDate(new Date());
   applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
 
-  const [cfgRes, catRes, srcRes] = await Promise.all([
+  const [cfgRes, catRes, srcRes, imgRes] = await Promise.all([
     fetch('/api/config'),
     fetch('/api/categories'),
     fetch('/api/sources'),
+    fetch('/img/images.json').catch(() => null),
   ]);
   state.config = await cfgRes.json();
   const catData = await catRes.json();
   const srcData = await srcRes.json();
+  if (imgRes && imgRes.ok) {
+    const imgs = await imgRes.json().catch(() => []);
+    state.fallbackImages = Array.isArray(imgs) ? shuffleArray(imgs) : [];
+  }
 
   if (state.config.appName) {
     document.title = `Today's News — ${state.config.appName}`;
