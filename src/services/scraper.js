@@ -73,14 +73,34 @@ function extractImageFromRssItem(item) {
   return null;
 }
 
-function fetchUrlText(targetUrl, redirectsLeft = 3) {
+/**
+ * Fallback: quickly fetch the article page's OpenGraph / Twitter image when RSS omits thumbnails.
+ */
+async function fetchOgImage(articleUrl) {
+  try {
+    const html = await fetchUrlText(articleUrl, 2, 4500);
+    const $ = cheerio.load(html);
+    const og =
+      $('meta[property="og:image"]').attr('content') ||
+      $('meta[name="twitter:image"]').attr('content') ||
+      $('meta[property="og:image:secure_url"]').attr('content');
+    if (og && /^https?:\/\//i.test(og.trim())) {
+      return og.trim().slice(0, 1000);
+    }
+  } catch {
+    // Ignore blocks/timeouts so scraping stays fast
+  }
+  return null;
+}
+
+function fetchUrlText(targetUrl, redirectsLeft = 3, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const client = targetUrl.startsWith('https') ? https : http;
     const req = client.get(
       targetUrl,
       {
         headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml,*/*' },
-        timeout: 15000,
+        timeout: timeoutMs,
       },
       (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
@@ -249,6 +269,12 @@ async function scrapeSource(source, { sendAlerts = true } = {}) {
       const isBreaking = await detectBreaking(item.title, item.summary);
       const statusId = source.auto_publish ? publishedStatusId : pendingStatusId;
 
+      // Try OpenGraph image fallback only for brand-new articles missing an RSS image
+      let imageUrl = item.image_url;
+      if (!imageUrl) {
+        imageUrl = await fetchOgImage(item.original_url);
+      }
+
       const [result] = await pool.query(
         `INSERT INTO articles
           (source_id, status_id, url_hash, title, summary, original_url, image_url, is_breaking, published_at)
@@ -260,7 +286,7 @@ async function scrapeSource(source, { sendAlerts = true } = {}) {
           item.title,
           item.summary,
           item.original_url,
-          item.image_url,
+          imageUrl,
           isBreaking ? 1 : 0,
           item.published_at,
         ]
