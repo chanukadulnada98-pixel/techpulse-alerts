@@ -190,7 +190,9 @@ const SEED_STATEMENTS = [
   `INSERT IGNORE INTO app_settings (setting_key, setting_value, label) VALUES
     ('app_name', 'TechPulse Alerts', 'Application Name'),
     ('max_alerts_per_run', '3', 'Max Instant Push Alerts Per Scrape Run'),
-    ('breaking_keywords', 'zero-day,0-day,critical,ransomware,breach,emergency,actively exploited,urgent', 'Auto-Breaking Keywords (comma-separated)')`,
+    ('breaking_keywords', 'zero-day,0-day,critical,ransomware,breach,emergency,actively exploited,urgent', 'Auto-Breaking Keywords (comma-separated)'),
+    ('article_retention_days', '150', 'Auto-Delete Articles Older Than (days, 0 = keep forever)'),
+    ('log_retention_days', '14', 'Auto-Delete Scrape Logs Older Than (days, 0 = keep forever)')`,
   `INSERT INTO sources (name, base_url, feed_url, scrape_method_id, default_category_id, poll_interval_sec, auto_publish, auto_alert, is_active)
    SELECT 'The Hacker News', 'https://thehackernews.com/', 'https://feeds.feedburner.com/TheHackersNews', 1, 1, 180, 1, 1, 1
    WHERE NOT EXISTS (SELECT 1 FROM sources WHERE base_url = 'https://thehackernews.com/')`,
