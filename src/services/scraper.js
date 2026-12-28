@@ -344,6 +344,40 @@ async function scrapeSource(source, { sendAlerts = true } = {}) {
   }
 }
 
+/**
+ * Auto-prune old articles, scrape logs, and inactive push subscriptions
+ * using DB-driven retention settings from `app_settings` (never hardcoded).
+ */
+async function pruneOldData() {
+  const articleDays = Number(await getSetting('article_retention_days', '150'));
+  const logDays = Number(await getSetting('log_retention_days', '14'));
+  const summary = { articlesDeleted: 0, logsDeleted: 0, inactiveSubsDeleted: 0 };
+
+  if (Number.isFinite(articleDays) && articleDays > 0) {
+    const [res] = await pool.query(
+      'DELETE FROM articles WHERE scraped_at < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 500',
+      [Math.floor(articleDays)]
+    );
+    summary.articlesDeleted = res.affectedRows || 0;
+  }
+
+  if (Number.isFinite(logDays) && logDays > 0) {
+    const [logRes] = await pool.query(
+      'DELETE FROM scrape_runs WHERE started_at < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 1000',
+      [Math.floor(logDays)]
+    );
+    summary.logsDeleted = logRes.affectedRows || 0;
+
+    const [subRes] = await pool.query(
+      'DELETE FROM push_subscriptions WHERE is_active = 0 AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 500',
+      [Math.floor(logDays)]
+    );
+    summary.inactiveSubsDeleted = subRes.affectedRows || 0;
+  }
+
+  return summary;
+}
+
 async function scrapeAllDueSources({ forceAll = false, sendAlerts = true } = {}) {
   const [sources] = await pool.query(
     `SELECT s.*, sm.code AS method_code
@@ -364,6 +398,14 @@ async function scrapeAllDueSources({ forceAll = false, sendAlerts = true } = {})
     const res = await scrapeSource(src, { sendAlerts });
     results.push(res);
   }
+
+  // Run lightweight retention cleanup automatically
+  try {
+    await pruneOldData();
+  } catch (err) {
+    console.error('[Prune] Warning:', err.message);
+  }
+
   return results;
 }
 
@@ -371,5 +413,6 @@ module.exports = {
   scrapeSource,
   scrapeAllDueSources,
   testScrapeSource,
+  pruneOldData,
   sha256,
 };
