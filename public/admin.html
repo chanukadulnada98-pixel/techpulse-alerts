@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TechPulse — Admin Panel</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+  <!-- Login View -->
+  <div id="loginView" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <img src="/icon.svg" alt="" style="width: 34px; height: 34px; border-radius: 8px;" />
+        <div>
+          <h2 style="font-size: 1.15rem;">TechPulse Admin</h2>
+          <p style="font-size: 0.8rem; color: var(--muted);">Sign in to manage sources, categories &amp; alerts</p>
+        </div>
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input id="loginEmail" class="input" type="email" value="admin@techpulse.local" required />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input id="loginPass" class="input" type="password" placeholder="Enter password" required />
+      </div>
+      <div id="loginErr" style="color: #f87171; font-size: 0.84rem; display: none;"></div>
+      <button type="submit" class="btn btn-primary">Sign In</button>
+      <a href="/" style="text-align: center; font-size: 0.82rem; color: var(--muted);">&larr; Back to Live News Feed</a>
+    </form>
+  </div>
+
+  <!-- Admin Shell -->
+  <div id="adminShell" class="admin-layout" style="display: none;">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="/icon.svg" alt="" />
+        <div>
+          <div style="font-weight: 800; font-size: 0.95rem;">TechPulse</div>
+          <div id="adminRoleLabel" style="font-size: 0.74rem; color: var(--muted);">Admin</div>
+        </div>
+      </div>
+      <nav id="adminNav" style="display: flex; flex-direction: column; gap: 4px; flex: 1;"></nav>
+      <div style="margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border);">
+        <a href="/" class="btn btn-sm">View Public Feed</a>
+        <button id="logoutBtn" class="btn btn-sm">Sign Out</button>
+      </div>
+    </aside>
+
+    <main id="adminMain" class="main-area"></main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="/admin.js"></script>
+</body>
+</html>

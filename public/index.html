@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#e11d48" />
+  <title>TechPulse Alerts — Live Tech News</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="/icon.svg" alt="TechPulse" />
+        <div>
+          <h1 id="appTitle">TechPulse Alerts</h1>
+        </div>
+        <span class="live-pill" id="liveBadge" title="Real-time feed connected">
+          <span class="live-dot"></span> LIVE
+        </span>
+      </div>
+      <div class="topbar-actions">
+        <button id="alertsBtn" class="btn btn-primary btn-sm">Enable Alerts</button>
+        <a href="/admin" class="btn btn-sm">Admin</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="controls">
+      <div class="search-row">
+        <input id="searchInput" class="input" type="search" placeholder="Search tech alerts, CVEs, AI, hardware..." />
+        <select id="sourceSelect" class="input" style="max-width: 200px;">
+          <option value="">All Sources</option>
+        </select>
+      </div>
+      <div class="chips" id="categoryChips">
+        <button class="chip active" data-category="">All News</button>
+        <button class="chip breaking-chip" data-breaking="1">Breaking Only</button>
+      </div>
+    </section>
+
+    <section id="feed" class="feed">
+      <div class="empty-state">Loading latest tech news alerts...</div>
+    </section>
+
+    <div style="text-align: center; margin: 20px 0;">
+      <button id="loadMoreBtn" class="btn" style="display: none;">Load Older News</button>
+    </div>
+  </main>
+
+  <!-- Alert Preferences Modal -->
+  <div id="alertModal" class="modal-backdrop">
+    <div class="modal">
+      <h2>Instant Push Alerts</h2>
+      <p style="font-size: 0.88rem; color: var(--muted);">
+        Receive instant Esana-style notifications as soon as new tech stories drop. Choose specific categories or leave all unchecked for <strong>All Tech News</strong>.
+      </p>
+      <div id="alertCatList" class="cat-checklist"></div>
+      <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px;">
+        <button id="closeAlertModal" class="btn">Cancel</button>
+        <button id="disableAlertsBtn" class="btn" style="display: none;">Turn Off</button>
+        <button id="saveAlertsBtn" class="btn btn-primary">Save &amp; Enable</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
