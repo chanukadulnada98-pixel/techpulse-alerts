@@ -1,75 +1,200 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#e11d48" />
-  <title>TechPulse Alerts — Live Tech News</title>
+  <meta name="theme-color" content="#ffffff" id="themeColorMeta" />
+  <title>Today's News — TechPulse Alerts</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <link rel="stylesheet" href="/styles.css" />
+  <script>
+    // Apply saved theme before first paint to prevent flash
+    (function () {
+      var saved = localStorage.getItem('tp_theme');
+      var theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+      var meta = document.getElementById('themeColorMeta');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#16161a' : '#ffffff');
+    })();
+  </script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <img src="/icon.svg" alt="TechPulse" />
-        <div>
-          <h1 id="appTitle">TechPulse Alerts</h1>
+  <div class="app-shell">
+    <!-- Top Editorial Masthead -->
+    <header class="masthead">
+      <div class="masthead-top">
+        <div class="masthead-left">
+          <button id="menuBtn" class="icon-circle" aria-label="Open menu">
+            <svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          </button>
         </div>
-        <span class="live-pill" id="liveBadge" title="Real-time feed connected">
-          <span class="live-dot"></span> LIVE
+
+        <div class="masthead-center">
+          <div id="appTitle" class="masthead-title">Today's News</div>
+          <div id="todayDate" class="masthead-date"></div>
+        </div>
+
+        <div class="masthead-right">
+          <button id="themeToggleBtn" class="icon-circle" aria-label="Switch theme" title="Switch Light / Dark Mode">
+            <!-- Icon swapped dynamically by app.js -->
+            <svg id="themeIcon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <button id="searchToggleBtn" class="icon-circle" aria-label="Search news" title="Search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Expandable Search Bar -->
+      <div id="searchDrawer" class="search-drawer">
+        <input id="searchInput" class="search-input" type="search" placeholder="Search tech alerts, CVEs, AI..." />
+        <button id="clearSearchBtn" class="icon-circle" aria-label="Close search">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- Black Editorial Category Ribbon -->
+      <nav id="categoryRibbon" class="cat-ribbon" aria-label="Categories">
+        <button class="cat-tab active" data-category="">Latest</button>
+        <button class="cat-tab" data-breaking="1"><span class="breaking-dot"></span>Breaking</button>
+      </nav>
+    </header>
+
+    <!-- Featured Hero Carousel -->
+    <section id="heroSection" class="hero-section" style="display: none;">
+      <div id="heroCardWrap"></div>
+      <div id="heroDots" class="hero-dots"></div>
+    </section>
+
+    <!-- Trending / Latest List -->
+    <div class="section-head">
+      <h2 id="listHeading" class="section-title">Trending</h2>
+      <button id="resetFilterBtn" class="section-action" style="display: none;">See All</button>
+    </div>
+
+    <main id="feed" class="news-list">
+      <div class="empty-state">Loading latest tech news...</div>
+    </main>
+
+    <div class="load-more-wrap">
+      <button id="loadMoreBtn" class="editorial-btn editorial-btn-outline" style="display: none;">
+        Load Older News
+      </button>
+    </div>
+
+    <!-- Bottom Editorial Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button class="bnav-btn active" data-nav="home" aria-label="Home">
+        <span class="bnav-icon">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
         </span>
+      </button>
+      <button class="bnav-btn" data-nav="breaking" aria-label="Breaking News">
+        <span class="bnav-icon">
+          <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </span>
+      </button>
+      <button class="bnav-btn" data-nav="alerts" aria-label="Instant Alerts">
+        <span class="bnav-icon">
+          <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </span>
+        <span id="bellActiveDot" class="bell-dot"></span>
+      </button>
+      <button class="bnav-btn" data-nav="bookmarks" aria-label="Saved Bookmarks">
+        <span class="bnav-icon">
+          <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Detail News Full-Screen Sheet -->
+  <div id="detailBackdrop" class="sheet-backdrop">
+    <div class="detail-sheet">
+      <div class="detail-top">
+        <button id="closeDetailBtn" class="icon-circle" aria-label="Back">
+          <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </button>
+        <div class="masthead-center">
+          <div class="masthead-title">Detail News</div>
+          <div id="detailDate" class="masthead-date"></div>
+        </div>
+        <button id="detailBookmarkBtn" class="icon-circle" aria-label="Bookmark">
+          <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
       </div>
-      <div class="topbar-actions">
-        <button id="alertsBtn" class="btn btn-primary btn-sm">Enable Alerts</button>
-        <a href="/admin" class="btn btn-sm">Admin</a>
+      <div id="detailBody" class="detail-body"></div>
+    </div>
+  </div>
+
+  <!-- Editorial Menu Drawer (My Channels + Settings) -->
+  <div id="menuBackdrop" class="sheet-backdrop">
+    <div class="menu-sheet">
+      <div class="detail-top">
+        <button id="closeMenuBtn" class="icon-circle" aria-label="Close menu">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+        <div class="masthead-center">
+          <div class="masthead-title">Menu</div>
+        </div>
+        <div></div>
+      </div>
+
+      <div class="menu-section">
+        <h3>My Channels</h3>
+        <div id="channelsGrid" class="channels-grid"></div>
+      </div>
+
+      <div class="menu-section">
+        <h3>Sources</h3>
+        <div id="sourcesGrid" class="channels-grid"></div>
+      </div>
+
+      <div class="menu-section">
+        <h3>App Settings</h3>
+        <button id="menuBookmarksBtn" class="menu-row">
+          <span>My Bookmarks</span>
+          <span>&rsaquo;</span>
+        </button>
+        <button id="menuAlertsBtn" class="menu-row">
+          <span>Instant Push Alerts</span>
+          <span id="menuAlertStatus" style="font-size:0.78rem; color:var(--muted);">Off</span>
+        </button>
+        <button id="menuThemeBtn" class="menu-row">
+          <span>Appearance</span>
+          <span id="menuThemeLabel" style="font-size:0.78rem; color:var(--muted);">Light</span>
+        </button>
+        <a href="/admin" class="menu-row">
+          <span>Admin Panel</span>
+          <span>&rsaquo;</span>
+        </a>
       </div>
     </div>
-  </header>
+  </div>
 
-  <main class="container">
-    <section class="controls">
-      <div class="search-row">
-        <input id="searchInput" class="input" type="search" placeholder="Search tech alerts, CVEs, AI, hardware..." />
-        <select id="sourceSelect" class="input" style="max-width: 200px;">
-          <option value="">All Sources</option>
-        </select>
+  <!-- Instant Push Alert Modal -->
+  <div id="alertModal" class="sheet-backdrop">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="font-size:1.05rem; font-weight:800;">Instant Push Alerts</h2>
+        <button id="closeAlertModal" class="icon-circle" aria-label="Close">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
-      <div class="chips" id="categoryChips">
-        <button class="chip active" data-category="">All News</button>
-        <button class="chip breaking-chip" data-breaking="1">Breaking Only</button>
-      </div>
-    </section>
-
-    <section id="feed" class="feed">
-      <div class="empty-state">Loading latest tech news alerts...</div>
-    </section>
-
-    <div style="text-align: center; margin: 20px 0;">
-      <button id="loadMoreBtn" class="btn" style="display: none;">Load Older News</button>
-    </div>
-  </main>
-
-  <!-- Alert Preferences Modal -->
-  <div id="alertModal" class="modal-backdrop">
-    <div class="modal">
-      <h2>Instant Push Alerts</h2>
-      <p style="font-size: 0.88rem; color: var(--muted);">
-        Receive instant Esana-style notifications as soon as new tech stories drop. Choose specific categories or leave all unchecked for <strong>All Tech News</strong>.
+      <p style="font-size:0.84rem; color:var(--muted);">
+        Get instant Esana-style tech alerts on your phone. Pick specific channels or leave all unchecked for <strong>All Tech News</strong>.
       </p>
       <div id="alertCatList" class="cat-checklist"></div>
-      <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px;">
-        <button id="closeAlertModal" class="btn">Cancel</button>
-        <button id="disableAlertsBtn" class="btn" style="display: none;">Turn Off</button>
-        <button id="saveAlertsBtn" class="btn btn-primary">Save &amp; Enable</button>
+      <div style="display:flex; gap:8px; margin-top:4px;">
+        <button id="disableAlertsBtn" class="editorial-btn editorial-btn-outline" style="display:none;">Turn Off</button>
+        <button id="saveAlertsBtn" class="editorial-btn">Save &amp; Enable</button>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
-
   <script src="/app.js"></script>
 </body>
 </html>

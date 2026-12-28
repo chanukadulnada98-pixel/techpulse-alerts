@@ -3,32 +3,68 @@ const state = {
   categories: [],
   sources: [],
   articles: [],
+  bookmarks: JSON.parse(localStorage.getItem('tp_bookmarks') || '[]'),
   selectedCategoryId: '',
-  breakingOnly: false,
   selectedSourceId: '',
+  breakingOnly: false,
+  bookmarksOnly: false,
   search: '',
   offset: 0,
   limit: 25,
+  heroIndex: 0,
+  activeDetailArticle: null,
   pushSubscribed: false,
 };
 
 const feedEl = document.getElementById('feed');
-const chipsEl = document.getElementById('categoryChips');
-const sourceSelectEl = document.getElementById('sourceSelect');
-const searchInputEl = document.getElementById('searchInput');
+const ribbonEl = document.getElementById('categoryRibbon');
+const heroSectionEl = document.getElementById('heroSection');
+const heroCardWrap = document.getElementById('heroCardWrap');
+const heroDotsEl = document.getElementById('heroDots');
+const listHeadingEl = document.getElementById('listHeading');
+const resetFilterBtn = document.getElementById('resetFilterBtn');
 const loadMoreBtn = document.getElementById('loadMoreBtn');
-const alertsBtn = document.getElementById('alertsBtn');
+const searchDrawer = document.getElementById('searchDrawer');
+const searchInputEl = document.getElementById('searchInput');
 const alertModal = document.getElementById('alertModal');
 const alertCatList = document.getElementById('alertCatList');
+const detailBackdrop = document.getElementById('detailBackdrop');
+const detailBody = document.getElementById('detailBody');
+const detailDate = document.getElementById('detailDate');
+const detailBookmarkBtn = document.getElementById('detailBookmarkBtn');
+const menuBackdrop = document.getElementById('menuBackdrop');
+const channelsGrid = document.getElementById('channelsGrid');
+const sourcesGrid = document.getElementById('sourcesGrid');
+const bellActiveDot = document.getElementById('bellActiveDot');
 const toastEl = document.getElementById('toast');
 
+// ==================== THEME (LIGHT / DARK ICON TOGGLE) ====================
+const MOON_SVG = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+const SUN_SVG =
+  '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="6.34" y1="17.66" x2="4.93" y2="19.07"/><line x1="19.07" y1="4.93" x2="17.66" y2="6.34"/>';
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('tp_theme', theme);
+  document.getElementById('themeIcon').innerHTML = theme === 'dark' ? SUN_SVG : MOON_SVG;
+  document.getElementById('menuThemeLabel').textContent = theme === 'dark' ? 'Dark' : 'Light';
+  const meta = document.getElementById('themeColorMeta');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#16161a' : '#ffffff');
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'light';
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+
+// ==================== HELPERS ====================
 function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
-  setTimeout(() => toastEl.classList.remove('show'), 4000);
+  setTimeout(() => toastEl.classList.remove('show'), 3500);
 }
 
-function escapeHtml(str) {
+function esc(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -36,62 +72,287 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function formatEditorialDate(dateObj = new Date()) {
+  return dateObj.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  });
+}
+
 function timeAgo(isoDate) {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoDate).getTime()) / 1000));
   if (diffSec < 60) return `${diffSec}s ago`;
   const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${mins} mins ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
 }
 
-function renderCard(article, isFresh = false) {
-  const breakingClass = article.is_breaking ? ' breaking' : '';
-  const freshClass = isFresh ? ' fresh' : '';
-  const thumbHtml = article.image_url
-    ? `<img class="card-thumb" src="${escapeHtml(article.image_url)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
-    : '';
+function isBookmarked(articleId) {
+  return state.bookmarks.some((b) => String(b.id) === String(articleId));
+}
 
-  return `
-    <article class="card${breakingClass}${freshClass}" data-id="${article.id}">
-      <div class="card-meta">
-        ${article.is_breaking ? '<span class="badge badge-breaking">Breaking</span>' : ''}
-        <span class="badge badge-source">${escapeHtml(article.source_name)}</span>
-        ${article.category_label ? `<span class="badge badge-cat">${escapeHtml(article.category_label)}</span>` : ''}
-        <span>&bull; ${timeAgo(article.published_at)}</span>
-      </div>
-      <div class="card-body">
-        <div class="card-text">
-          <h2 class="card-title">
-            <a href="${escapeHtml(article.original_url)}" target="_blank" rel="noopener noreferrer">
-              ${escapeHtml(article.title)}
-            </a>
-          </h2>
-          <p class="card-summary">${escapeHtml(article.summary)}</p>
-        </div>
-        ${thumbHtml}
-      </div>
-      <div class="card-footer">
-        <span style="color: var(--muted);">${new Date(article.published_at).toLocaleString()}</span>
-        <a class="read-link" href="${escapeHtml(article.original_url)}" target="_blank" rel="noopener noreferrer">
-          Read original &rarr;
-        </a>
-      </div>
-    </article>
+function toggleBookmark(article) {
+  if (isBookmarked(article.id)) {
+    state.bookmarks = state.bookmarks.filter((b) => String(b.id) !== String(article.id));
+    showToast('Removed from Bookmarks');
+  } else {
+    state.bookmarks.unshift(article);
+    state.bookmarks = state.bookmarks.slice(0, 100);
+    showToast('Saved to Bookmarks');
+  }
+  localStorage.setItem('tp_bookmarks', JSON.stringify(state.bookmarks));
+  renderFeed();
+  if (state.activeDetailArticle && String(state.activeDetailArticle.id) === String(article.id)) {
+    updateDetailBookmarkIcon(article.id);
+  }
+}
+
+function buildFallbackCover(article) {
+  const cat = esc(article.category_label || 'TECH ALERT');
+  const src = esc(article.source_name || 'TechPulse');
+  return `<div class="editorial-fallback"><span class="editorial-fallback-cat">${cat}</span><span class="editorial-fallback-src">${src}</span></div>`;
+}
+
+// ==================== HERO CAROUSEL (SMOOTH SLIDE + SWIPE) ====================
+let heroScrollTimer = null;
+let heroPaused = false;
+
+function updateHeroDots() {
+  heroDotsEl.querySelectorAll('.hero-dot').forEach((btn, idx) => {
+    btn.classList.toggle('active', idx === state.heroIndex);
+  });
+}
+
+function goToHeroSlide(index) {
+  const track = heroCardWrap.querySelector('.hero-track');
+  if (!track) return;
+  const count = track.children.length;
+  if (!count) return;
+  state.heroIndex = ((index % count) + count) % count;
+  track.scrollTo({
+    left: state.heroIndex * track.clientWidth,
+    behavior: 'smooth',
+  });
+  updateHeroDots();
+}
+
+function renderHero() {
+  const showHero = !state.bookmarksOnly && !state.search && state.articles.length > 0;
+  heroSectionEl.style.display = showHero ? 'block' : 'none';
+  if (!showHero) return;
+
+  const heroItems = state.articles.slice(0, 4);
+  if (state.heroIndex >= heroItems.length) state.heroIndex = 0;
+
+  heroCardWrap.innerHTML = `
+    <div class="hero-track">
+      ${heroItems
+        .map((a) => {
+          const thumb = a.image_url
+            ? `<img class="hero-thumb" src="${esc(a.image_url)}" alt="" onerror="this.parentElement.innerHTML=this.dataset.fb" data-fb="${esc(buildFallbackCover(a))}" />`
+            : buildFallbackCover(a);
+          return `
+            <div class="hero-slide">
+              <article class="hero-card" data-open-id="${a.id}">
+                <div class="hero-thumb-wrap">${thumb}</div>
+                <div class="hero-content">
+                  <div>
+                    <h2 class="hero-title">${esc(a.title)}</h2>
+                    <div class="hero-meta">
+                      ${a.is_breaking ? '<span class="breaking-tag">Breaking</span> &bull; ' : ''}
+                      ${esc(a.source_name)} &bull; ${timeAgo(a.published_at)}
+                    </div>
+                    <p class="hero-summary">${esc(a.summary)} <span class="hero-readmore">Read More</span></p>
+                  </div>
+                </div>
+              </article>
+            </div>`;
+        })
+        .join('')}
+    </div>
   `;
+
+  heroDotsEl.innerHTML = heroItems
+    .map(
+      (_, i) =>
+        `<button class="hero-dot ${i === state.heroIndex ? 'active' : ''}" data-dot="${i}" aria-label="Slide ${i + 1}"></button>`
+    )
+    .join('');
+
+  const track = heroCardWrap.querySelector('.hero-track');
+
+  // Sync active dot smoothly when user swipes horizontally
+  track.addEventListener(
+    'scroll',
+    () => {
+      clearTimeout(heroScrollTimer);
+      heroScrollTimer = setTimeout(() => {
+        if (!track.clientWidth) return;
+        const idx = Math.round(track.scrollLeft / track.clientWidth);
+        if (idx !== state.heroIndex && idx >= 0 && idx < heroItems.length) {
+          state.heroIndex = idx;
+          updateHeroDots();
+        }
+      }, 60);
+    },
+    { passive: true }
+  );
+
+  // Pause auto-slide while user is touching or hovering the carousel
+  track.addEventListener('touchstart', () => (heroPaused = true), { passive: true });
+  track.addEventListener('touchend', () => setTimeout(() => (heroPaused = false), 3000), { passive: true });
+  track.addEventListener('mouseenter', () => (heroPaused = true));
+  track.addEventListener('mouseleave', () => (heroPaused = false));
+
+  heroCardWrap.querySelectorAll('.hero-card').forEach((card, i) => {
+    card.addEventListener('click', () => openDetail(heroItems[i]));
+  });
+
+  heroDotsEl.querySelectorAll('.hero-dot').forEach((btn) => {
+    btn.addEventListener('click', () => goToHeroSlide(Number(btn.dataset.dot)));
+  });
+
+  if (state.heroIndex > 0) {
+    track.scrollTo({ left: state.heroIndex * track.clientWidth, behavior: 'auto' });
+  }
 }
 
+// ==================== TRENDING / LATEST LIST ====================
 function renderFeed() {
-  if (!state.articles.length) {
-    feedEl.innerHTML = `<div class="empty-state">No articles found yet. Open the Admin Panel to run your first scrape!</div>`;
+  const list = state.bookmarksOnly ? state.bookmarks : state.articles;
+  const hasFilter = Boolean(state.selectedCategoryId || state.selectedSourceId || state.breakingOnly || state.search || state.bookmarksOnly);
+  resetFilterBtn.style.display = hasFilter ? 'inline-block' : 'none';
+
+  if (state.bookmarksOnly) listHeadingEl.textContent = 'My Bookmarks';
+  else if (state.breakingOnly) listHeadingEl.textContent = 'Breaking News';
+  else if (state.search) listHeadingEl.textContent = `Results for "${state.search}"`;
+  else listHeadingEl.textContent = 'Trending';
+
+  renderHero();
+
+  if (!list.length) {
+    feedEl.innerHTML = `<div class="empty-state">${
+      state.bookmarksOnly ? 'No saved bookmarks yet. Tap the bookmark icon on any story!' : 'No articles found.'
+    }</div>`;
     return;
   }
-  feedEl.innerHTML = state.articles.map((a) => renderCard(a)).join('');
+
+  // Skip first hero item in list when showing full default feed so there's no duplicate right below hero
+  const displayList = !state.bookmarksOnly && !state.search && list.length > 1 ? list.slice(1) : list;
+
+  feedEl.innerHTML = displayList
+    .map((a) => {
+      const saved = isBookmarked(a.id);
+      const thumb = a.image_url
+        ? `<img src="${esc(a.image_url)}" alt="" loading="lazy" onerror="this.parentElement.innerHTML=this.dataset.fb" data-fb="${esc(buildFallbackCover(a))}" />`
+        : buildFallbackCover(a);
+
+      return `
+        <article class="news-row" data-id="${a.id}">
+          <div class="news-row-thumb">${thumb}</div>
+          <div class="news-row-body">
+            <div class="news-row-top">
+              <div class="news-row-meta">
+                ${a.is_breaking ? '<span class="breaking-tag">Breaking</span>' : ''}
+                ${esc(a.source_name)}${a.category_label ? ` &bull; ${esc(a.category_label)}` : ''}
+              </div>
+              <button class="bookmark-btn ${saved ? 'saved' : ''}" data-bm="${a.id}" aria-label="Bookmark">
+                <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              </button>
+            </div>
+            <h3 class="news-row-title">${esc(a.title)}</h3>
+            <div class="news-row-time">${timeAgo(a.published_at)}</div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  feedEl.querySelectorAll('.news-row').forEach((row) => {
+    const art = list.find((x) => String(x.id) === row.dataset.id);
+    if (!art) return;
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('.bookmark-btn')) return;
+      openDetail(art);
+    });
+    const bmBtn = row.querySelector('.bookmark-btn');
+    bmBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleBookmark(art);
+    });
+  });
 }
 
+// ==================== DETAIL NEWS SHEET ====================
+function updateDetailBookmarkIcon(articleId) {
+  const saved = isBookmarked(articleId);
+  detailBookmarkBtn.style.color = saved ? 'var(--ink)' : 'var(--muted)';
+  detailBookmarkBtn.querySelector('svg').style.fill = saved ? 'currentColor' : 'none';
+}
+
+function openDetail(article) {
+  state.activeDetailArticle = article;
+  detailDate.textContent = formatEditorialDate(new Date(article.published_at));
+  updateDetailBookmarkIcon(article.id);
+
+  const initials = (article.source_name || 'TP')
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const detailHero = article.image_url
+    ? `<div class="detail-image-wrap"><img class="detail-image" src="${esc(article.image_url)}" alt="" onerror="this.parentElement.innerHTML=this.dataset.fb" data-fb="${esc(buildFallbackCover(article))}" /></div>`
+    : `<div class="detail-image-wrap">${buildFallbackCover(article)}</div>`;
+
+  detailBody.innerHTML = `
+    ${detailHero}
+    <div class="detail-headline-box">${esc(article.title)}</div>
+    <div class="detail-byline">
+      <div class="detail-source-wrap">
+        <div class="source-avatar">${esc(initials)}</div>
+        <div>
+          <div style="font-weight:700; font-size:0.88rem;">${esc(article.source_name)}</div>
+          <div style="font-size:0.74rem; color:var(--muted);">Updated ${timeAgo(article.published_at)}</div>
+        </div>
+      </div>
+      <button id="shareDetailBtn" class="icon-circle" aria-label="Share">
+        <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+      </button>
+    </div>
+    <p class="detail-summary">${esc(article.summary)}</p>
+    <a class="editorial-btn" href="${esc(article.original_url)}" target="_blank" rel="noopener noreferrer">
+      Read Full Original Article &rarr;
+    </a>
+  `;
+
+  document.getElementById('shareDetailBtn').addEventListener('click', async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: article.title, text: article.summary, url: article.original_url });
+      } catch {}
+    } else if (navigator.clipboard) {
+      await navigator.clipboard.writeText(article.original_url);
+      showToast('Article link copied!');
+    }
+  });
+
+  detailBackdrop.classList.add('open');
+}
+
+// ==================== API LOADING ====================
 async function loadArticles(append = false) {
+  if (state.bookmarksOnly) {
+    loadMoreBtn.style.display = 'none';
+    renderFeed();
+    return;
+  }
+
   const params = new URLSearchParams({
     limit: String(state.limit),
     offset: String(append ? state.offset : 0),
@@ -105,17 +366,81 @@ async function loadArticles(append = false) {
   const data = await res.json();
   const list = data.articles || [];
 
-  if (append) {
-    state.articles = [...state.articles, ...list];
-  } else {
-    state.articles = list;
-  }
+  state.articles = append ? [...state.articles, ...list] : list;
   state.offset = state.articles.length;
   loadMoreBtn.style.display = list.length >= state.limit ? 'inline-flex' : 'none';
   renderFeed();
+
+  // If opened from a push notification (`/?article=123`), open that story automatically!
+  const urlArticleId = new URLSearchParams(location.search).get('article');
+  if (urlArticleId && !append && !state.activeDetailArticle) {
+    const match = state.articles.find((a) => String(a.id) === String(urlArticleId));
+    if (match) openDetail(match);
+  }
+}
+
+function renderMenuChannels() {
+  channelsGrid.innerHTML =
+    `<button class="channel-tile ${!state.selectedCategoryId && !state.breakingOnly ? 'active' : ''}" data-cat="">All</button>` +
+    state.categories
+      .map(
+        (c) =>
+          `<button class="channel-tile ${String(state.selectedCategoryId) === String(c.id) ? 'active' : ''}" data-cat="${c.id}">${esc(c.label)}</button>`
+      )
+      .join('');
+
+  channelsGrid.querySelectorAll('.channel-tile').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedCategoryId = btn.dataset.cat || '';
+      state.breakingOnly = false;
+      state.bookmarksOnly = false;
+      syncRibbonActive();
+      renderMenuChannels();
+      menuBackdrop.classList.remove('open');
+      loadArticles(false);
+    });
+  });
+
+  sourcesGrid.innerHTML =
+    `<button class="channel-tile ${!state.selectedSourceId ? 'active' : ''}" data-src="">All</button>` +
+    state.sources
+      .map(
+        (s) =>
+          `<button class="channel-tile ${String(state.selectedSourceId) === String(s.id) ? 'active' : ''}" data-src="${s.id}">${esc(s.name)}</button>`
+      )
+      .join('');
+
+  sourcesGrid.querySelectorAll('.channel-tile').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedSourceId = btn.dataset.src || '';
+      state.bookmarksOnly = false;
+      renderMenuChannels();
+      menuBackdrop.classList.remove('open');
+      loadArticles(false);
+    });
+  });
+}
+
+function syncRibbonActive() {
+  ribbonEl.querySelectorAll('.cat-tab').forEach((t) => {
+    const isBreak = t.dataset.breaking === '1';
+    const isActive =
+      (isBreak && state.breakingOnly) ||
+      (!isBreak && !state.breakingOnly && String(t.dataset.category || '') === String(state.selectedCategoryId || ''));
+    t.classList.toggle('active', isActive);
+  });
+}
+
+function setBottomNavActive(navName) {
+  document.querySelectorAll('.bnav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.nav === navName);
+  });
 }
 
 async function initData() {
+  document.getElementById('todayDate').textContent = formatEditorialDate(new Date());
+  applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
+
   const [cfgRes, catRes, srcRes] = await Promise.all([
     fetch('/api/config'),
     fetch('/api/categories'),
@@ -126,44 +451,39 @@ async function initData() {
   const srcData = await srcRes.json();
 
   if (state.config.appName) {
-    document.getElementById('appTitle').textContent = state.config.appName;
-    document.title = `${state.config.appName} — Live Tech News`;
+    document.title = `Today's News — ${state.config.appName}`;
   }
 
   state.categories = catData.categories || [];
   state.sources = srcData.sources || [];
 
-  // Render DB-driven category chips
-  const catButtons = state.categories
-    .map((c) => `<button class="chip" data-category="${c.id}">${escapeHtml(c.label)}</button>`)
-    .join('');
-  chipsEl.insertAdjacentHTML('beforeend', catButtons);
+  // Populate black category ribbon from DB
+  ribbonEl.insertAdjacentHTML(
+    'beforeend',
+    state.categories.map((c) => `<button class="cat-tab" data-category="${c.id}">${esc(c.label)}</button>`).join('')
+  );
 
-  // Render DB-driven sources dropdown
-  sourceSelectEl.innerHTML =
-    '<option value="">All Sources</option>' +
-    state.sources.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
-
-  // Render alert modal categories
+  // Populate push alert category checkboxes
   alertCatList.innerHTML = state.categories
     .map(
       (c) => `
       <label class="cat-check-item">
         <input type="checkbox" value="${c.id}" />
-        <span>${escapeHtml(c.label)}</span>
+        <span>${esc(c.label)}</span>
       </label>`
     )
     .join('');
 
+  renderMenuChannels();
   await loadArticles(false);
 }
 
-// Live updates: SSE on localhost/VPS, gentle visibility-aware polling on serverless hosts (e.g. Vercel)
+// ==================== LIVE STREAM / POLLING ====================
 function connectLiveStream() {
   const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if (!isLocal) {
     setInterval(() => {
-      if (!document.hidden && !state.search) {
+      if (!document.hidden && !state.search && !state.bookmarksOnly) {
         loadArticles(false).catch(() => {});
       }
     }, 60000);
@@ -174,35 +494,31 @@ function connectLiveStream() {
   evtSource.addEventListener('new_article', (e) => {
     try {
       const article = JSON.parse(e.data);
-      const matchesCat = !state.selectedCategoryId || String(article.category_id) === String(state.selectedCategoryId);
-      const matchesSrc = !state.selectedSourceId || String(article.source_id) === String(state.selectedSourceId);
-      const matchesBreaking = !state.breakingOnly || Boolean(article.is_breaking);
-
-      if (matchesCat && matchesSrc && matchesBreaking && !state.search) {
-        if (!state.articles.some((a) => a.id === article.id)) {
-          state.articles.unshift(article);
-          feedEl.insertAdjacentHTML('afterbegin', renderCard(article, true));
-        }
+      if (!state.articles.some((a) => a.id === article.id)) {
+        state.articles.unshift(article);
+        renderFeed();
       }
       showToast(`${article.is_breaking ? 'BREAKING: ' : 'New: '}${article.title}`);
     } catch {}
   });
-
-  evtSource.addEventListener('refresh_feed', () => {
-    loadArticles(false);
-  });
+  evtSource.addEventListener('refresh_feed', () => loadArticles(false));
 }
 
-// Web Push helpers
+// ==================== WEB PUSH ====================
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
   const outputArray = new Uint8Array(rawData.length);
-  for (let i = 0; i < rawData.length; ++i) {
-    outputArray[i] = rawData.charCodeAt(i);
-  }
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
   return outputArray;
+}
+
+function updatePushUI(active) {
+  state.pushSubscribed = active;
+  bellActiveDot.classList.toggle('on', active);
+  document.getElementById('menuAlertStatus').textContent = active ? 'Active' : 'Off';
+  document.getElementById('disableAlertsBtn').style.display = active ? 'inline-flex' : 'none';
 }
 
 async function registerServiceWorker() {
@@ -210,11 +526,7 @@ async function registerServiceWorker() {
   const reg = await navigator.serviceWorker.register('/sw.js');
   if ('PushManager' in window) {
     const existing = await reg.pushManager.getSubscription();
-    if (existing) {
-      state.pushSubscribed = true;
-      alertsBtn.textContent = 'Alerts Active';
-      document.getElementById('disableAlertsBtn').style.display = 'inline-flex';
-    }
+    updatePushUI(Boolean(existing));
   }
   return reg;
 }
@@ -256,9 +568,7 @@ async function subscribePush() {
     });
 
     if (res.ok) {
-      state.pushSubscribed = true;
-      alertsBtn.textContent = 'Alerts Active';
-      document.getElementById('disableAlertsBtn').style.display = 'inline-flex';
+      updatePushUI(true);
       alertModal.classList.remove('open');
       showToast('Instant tech alerts enabled!');
     } else {
@@ -280,32 +590,24 @@ async function unsubscribePush() {
     });
     await sub.unsubscribe();
   }
-  state.pushSubscribed = false;
-  alertsBtn.textContent = 'Enable Alerts';
-  document.getElementById('disableAlertsBtn').style.display = 'none';
+  updatePushUI(false);
   alertModal.classList.remove('open');
   showToast('Push alerts turned off.');
 }
 
-// Event listeners
-chipsEl.addEventListener('click', (e) => {
-  const btn = e.target.closest('.chip');
-  if (!btn) return;
-  chipsEl.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
-  btn.classList.add('active');
+// ==================== EVENT LISTENERS ====================
+document.getElementById('themeToggleBtn').addEventListener('click', toggleTheme);
+document.getElementById('menuThemeBtn').addEventListener('click', toggleTheme);
 
-  if (btn.dataset.breaking === '1') {
-    state.breakingOnly = true;
-    state.selectedCategoryId = '';
-  } else {
-    state.breakingOnly = false;
-    state.selectedCategoryId = btn.dataset.category || '';
-  }
-  loadArticles(false);
+document.getElementById('searchToggleBtn').addEventListener('click', () => {
+  searchDrawer.classList.toggle('open');
+  if (searchDrawer.classList.contains('open')) searchInputEl.focus();
 });
 
-sourceSelectEl.addEventListener('change', () => {
-  state.selectedSourceId = sourceSelectEl.value;
+document.getElementById('clearSearchBtn').addEventListener('click', () => {
+  searchInputEl.value = '';
+  state.search = '';
+  searchDrawer.classList.remove('open');
   loadArticles(false);
 });
 
@@ -314,15 +616,104 @@ searchInputEl.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     state.search = searchInputEl.value.trim();
+    state.bookmarksOnly = false;
     loadArticles(false);
   }, 300);
 });
 
-loadMoreBtn.addEventListener('click', () => loadArticles(true));
-alertsBtn.addEventListener('click', () => alertModal.classList.add('open'));
+ribbonEl.addEventListener('click', (e) => {
+  const tab = e.target.closest('.cat-tab');
+  if (!tab) return;
+  state.bookmarksOnly = false;
+  if (tab.dataset.breaking === '1') {
+    state.breakingOnly = true;
+    state.selectedCategoryId = '';
+    setBottomNavActive('breaking');
+  } else {
+    state.breakingOnly = false;
+    state.selectedCategoryId = tab.dataset.category || '';
+    setBottomNavActive('home');
+  }
+  syncRibbonActive();
+  renderMenuChannels();
+  loadArticles(false);
+});
+
+resetFilterBtn.addEventListener('click', () => {
+  state.selectedCategoryId = '';
+  state.selectedSourceId = '';
+  state.breakingOnly = false;
+  state.bookmarksOnly = false;
+  state.search = '';
+  searchInputEl.value = '';
+  setBottomNavActive('home');
+  syncRibbonActive();
+  renderMenuChannels();
+  loadArticles(false);
+});
+
+document.querySelectorAll('.bnav-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const nav = btn.dataset.nav;
+    if (nav === 'alerts') {
+      alertModal.classList.add('open');
+      return;
+    }
+    setBottomNavActive(nav);
+    if (nav === 'home') {
+      state.breakingOnly = false;
+      state.bookmarksOnly = false;
+      syncRibbonActive();
+      loadArticles(false);
+    } else if (nav === 'breaking') {
+      state.breakingOnly = true;
+      state.bookmarksOnly = false;
+      state.selectedCategoryId = '';
+      syncRibbonActive();
+      loadArticles(false);
+    } else if (nav === 'bookmarks') {
+      state.bookmarksOnly = true;
+      loadArticles(false);
+    }
+  });
+});
+
+// Menu drawer
+document.getElementById('menuBtn').addEventListener('click', () => menuBackdrop.classList.add('open'));
+document.getElementById('closeMenuBtn').addEventListener('click', () => menuBackdrop.classList.remove('open'));
+document.getElementById('menuBookmarksBtn').addEventListener('click', () => {
+  menuBackdrop.classList.remove('open');
+  state.bookmarksOnly = true;
+  setBottomNavActive('bookmarks');
+  loadArticles(false);
+});
+document.getElementById('menuAlertsBtn').addEventListener('click', () => {
+  menuBackdrop.classList.remove('open');
+  alertModal.classList.add('open');
+});
+
+// Detail sheet
+document.getElementById('closeDetailBtn').addEventListener('click', () => {
+  detailBackdrop.classList.remove('open');
+  state.activeDetailArticle = null;
+});
+detailBookmarkBtn.addEventListener('click', () => {
+  if (state.activeDetailArticle) toggleBookmark(state.activeDetailArticle);
+});
+
+// Push modal
 document.getElementById('closeAlertModal').addEventListener('click', () => alertModal.classList.remove('open'));
 document.getElementById('saveAlertsBtn').addEventListener('click', subscribePush);
 document.getElementById('disableAlertsBtn').addEventListener('click', unsubscribePush);
+
+loadMoreBtn.addEventListener('click', () => loadArticles(true));
+
+// Auto-advance hero carousel smoothly every 5.5 seconds (pauses on touch/hover)
+setInterval(() => {
+  if (!document.hidden && !heroPaused && !state.bookmarksOnly && !state.search && state.articles.length > 1) {
+    goToHeroSlide(state.heroIndex + 1);
+  }
+}, 5500);
 
 // Boot
 initData().then(() => {
