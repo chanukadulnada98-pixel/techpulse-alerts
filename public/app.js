@@ -478,19 +478,31 @@ async function initData() {
   document.getElementById('todayDate').textContent = formatEditorialDate(new Date());
   applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
 
-  const [cfgRes, catRes, srcRes, imgRes] = await Promise.all([
+  const [cfgRes, catRes, srcRes] = await Promise.all([
     fetch('/api/config'),
     fetch('/api/categories'),
     fetch('/api/sources'),
-    fetch('/img/images.json').catch(() => null),
   ]);
   state.config = await cfgRes.json();
   const catData = await catRes.json();
   const srcData = await srcRes.json();
-  if (imgRes && imgRes.ok) {
-    const imgs = await imgRes.json().catch(() => []);
-    state.fallbackImages = Array.isArray(imgs) ? shuffleArray(imgs) : [];
-  }
+
+  // Support fallback images placed in either `/img/` or root `public/`
+  try {
+    let imgRes = await fetch('/img/images.json');
+    let fromRoot = false;
+    if (!imgRes.ok) {
+      imgRes = await fetch('/images.json');
+      fromRoot = true;
+    }
+    if (imgRes.ok) {
+      const imgs = await imgRes.json();
+      if (Array.isArray(imgs)) {
+        const normalized = fromRoot ? imgs.map((p) => p.replace(/^\/img\//, '/')) : imgs;
+        state.fallbackImages = shuffleArray(normalized);
+      }
+    }
+  } catch {}
 
   if (state.config.appName) {
     document.title = `Today's News — ${state.config.appName}`;
