@@ -24,6 +24,73 @@ const rssParser = new Parser({
   },
 });
 
+const PRIVATE_HOST_PATTERNS = [
+  /^localhost$/i,
+  /\.local$/i,
+  /\.internal$/i,
+  /^0\.0\.0\.0$/,
+  /^127\./,
+  /^10\./,
+  /^192\.168\./,
+  /^169\.254\./,
+  /^172\.(1[6-9]|2\d|3[0-1])\./,
+  /^\[?::1\]?$/,
+  /^\[?fe80:/i,
+  /^\[?fc/i,
+  /^\[?fd/i,
+];
+
+function isPrivateHostname(hostname) {
+  const h = String(hostname || '').trim().toLowerCase();
+  if (!h) return true;
+  return PRIVATE_HOST_PATTERNS.some((rx) => rx.test(h));
+}
+
+function sanitizeHttpUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+function assertPublicHttpUrl(rawUrl, baseUrl) {
+  let parsed;
+  try {
+    parsed = baseUrl ? new URL(String(rawUrl || ''), baseUrl) : new URL(String(rawUrl || ''));
+  } catch {
+    throw new Error(`Invalid URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Blocked unsupported protocol: ${parsed.protocol}`);
+  }
+  if (process.env.ALLOW_PRIVATE_FETCH !== '1' && isPrivateHostname(parsed.hostname)) {
+    throw new Error(`Blocked private/internal host: ${parsed.hostname}`);
+  }
+  return parsed;
+}
+
+const TRACKING_PARAM_PREFIXES = ['utm_', 'mc_', 'fbclid', 'gclid', 'yclid', 'ref', 'source'];
+
+function normalizeUrlForHash(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    u.hash = '';
+    for (const key of [...u.searchParams.keys()]) {
+      const lower = key.toLowerCase();
+      if (TRACKING_PARAM_PREFIXES.some((p) => lower === p || lower.startsWith(p))) {
+        u.searchParams.delete(key);
+      }
+    }
+    u.searchParams.sort();
+    return u.toString();
+  } catch {
+    return String(rawUrl || '').trim();
+  }
+}
+
 function sha256(text) {
   return crypto.createHash('sha256').update(String(text || '').trim()).digest('hex');
 }
@@ -116,13 +183,9 @@ function fetchUrlText(targetUrl, redirectsLeft = 3, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     let parsedUrl;
     try {
-      parsedUrl = new URL(String(targetUrl || ''));
-    } catch {
-      return reject(new Error(`Invalid URL: ${targetUrl}`));
-    }
-
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      return reject(new Error(`Unsupported protocol: ${parsedUrl.protocol}`));
+      parsedUrl = assertPublicHttpUrl(targetUrl);
+    } catch (err) {
+      return reject(err);
     }
 
     const client = parsedUrl.protocol === 'https:' ? https : http;
@@ -139,14 +202,10 @@ function fetchUrlText(targetUrl, redirectsLeft = 3, timeoutMs = 15000) {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
               let nextUrl;
               try {
-                nextUrl = new URL(res.headers.location, parsedUrl);
-              } catch {
+                nextUrl = assertPublicHttpUrl(res.headers.location, parsedUrl);
+              } catch (err) {
                 res.resume();
-                return reject(new Error(`Malformed redirect URL: ${res.headers.location}`));
-              }
-              if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
-                res.resume();
-                return reject(new Error(`Blocked redirect to unsupported protocol: ${nextUrl.protocol}`));
+                return reject(new Error(`Blocked redirect: ${err.message}`));
               }
               res.resume();
               return resolve(fetchUrlText(nextUrl.toString(), redirectsLeft - 1, timeoutMs));
@@ -188,10 +247,11 @@ function fetchUrlText(targetUrl, redirectsLeft = 3, timeoutMs = 15000) {
 }
 
 async function fetchItemsRss(feedUrl) {
-  const feed = await rssParser.parseURL(feedUrl);
+  const safeFeed = assertPublicHttpUrl(feedUrl).toString();
+  const feed = await rssParser.parseURL(safeFeed);
   const items = [];
   for (const entry of (feed.items || []).slice(0, 20)) {
-    const link = (entry.link || entry.guid || '').trim();
+    const link = sanitizeHttpUrl(entry.link || entry.guid || '');
     const title = (entry.title || '').replace(/\s+/g, ' ').trim();
     if (!link || !title) continue;
 
@@ -202,7 +262,7 @@ async function fetchItemsRss(feedUrl) {
       title: title.slice(0, 500),
       summary: buildEsanaSummary(rawSummary, title),
       original_url: link.slice(0, 1000),
-      image_url: extractImageFromRssItem(entry),
+      image_url: sanitizeHttpUrl(extractImageFromRssItem(entry)),
       published_at: Number.isNaN(publishedDate.getTime()) ? new Date() : publishedDate,
     });
   }
@@ -239,10 +299,11 @@ async function fetchItemsHtmlStatic(source) {
 
       let fullUrl;
       try {
-        fullUrl = new URL(rawHref, source.base_url).toString();
+        fullUrl = sanitizeHttpUrl(new URL(rawHref, source.base_url).toString());
       } catch {
         return;
       }
+      if (!fullUrl) return;
 
       const rawSummary = node.find(summarySel).first().text().trim();
       const rawImg = node.find(imageSel).first().attr('src') || node.find(imageSel).first().attr('data-src');
@@ -287,15 +348,26 @@ async function testScrapeSource({ feed_url, base_url, method_code, selector_conf
   return items.slice(0, 5);
 }
 
-async function detectBreaking(title, summary) {
-  const rawKeywords = await getSetting('breaking_keywords', '');
-  const keywords = rawKeywords
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesBreakingKeywords(text, rawKeywords) {
+  const keywords = String(rawKeywords || '')
     .split(',')
     .map((k) => k.trim().toLowerCase())
     .filter(Boolean);
   if (!keywords.length) return false;
-  const haystack = `${title} ${summary}`.toLowerCase();
-  return keywords.some((kw) => haystack.includes(kw));
+  const haystack = String(text || '').toLowerCase();
+  return keywords.some((kw) => {
+    const rx = new RegExp(`(?<![a-z0-9])${escapeRegExp(kw)}(?![a-z0-9])`, 'i');
+    return rx.test(haystack);
+  });
+}
+
+async function detectBreaking(title, summary) {
+  const rawKeywords = await getSetting('breaking_keywords', '');
+  return matchesBreakingKeywords(`${title} ${summary}`, rawKeywords);
 }
 
 async function scrapeSource(source, { sendAlerts = true } = {}) {
@@ -309,17 +381,21 @@ async function scrapeSource(source, { sendAlerts = true } = {}) {
 
     const publishedStatusId = await getLookupId('article_statuses', 'published');
     const pendingStatusId = await getLookupId('article_statuses', 'pending');
-    const maxAlerts = Number(await getSetting('max_alerts_per_run', '3')) || 3;
+    const rawMaxAlerts = Number(await getSetting('max_alerts_per_run', '3'));
+    const maxAlerts = Number.isFinite(rawMaxAlerts) && rawMaxAlerts >= 0 ? Math.floor(rawMaxAlerts) : 3;
 
     // Check if this source has never been scraped before (first seed run: don't flood alerts)
     const isInitialRun = !source.last_scraped_at;
-    let alertsSentThisRun = 0;
+    const newlyPublishedForAlerts = [];
 
-    // Process oldest-to-newest so latest appears at the top
+    // Process oldest-to-newest so latest appears at the top of the feed
     const ordered = [...items].reverse();
 
     for (const item of ordered) {
-      const urlHash = sha256(item.original_url);
+      const safeUrl = sanitizeHttpUrl(item.original_url);
+      if (!safeUrl) continue;
+
+      const urlHash = sha256(normalizeUrlForHash(safeUrl));
       const [existing] = await pool.query(
         'SELECT id FROM articles WHERE url_hash = ? LIMIT 1',
         [urlHash]
@@ -330,13 +406,14 @@ async function scrapeSource(source, { sendAlerts = true } = {}) {
       const statusId = source.auto_publish ? publishedStatusId : pendingStatusId;
 
       // Try OpenGraph image fallback only for brand-new articles missing an RSS image
-      let imageUrl = item.image_url;
+      let imageUrl = sanitizeHttpUrl(item.image_url);
       if (!imageUrl) {
-        imageUrl = await fetchOgImage(item.original_url);
+        imageUrl = sanitizeHttpUrl(await fetchOgImage(safeUrl));
       }
 
+      // INSERT IGNORE prevents duplicate-key failure if manual + cron scrapes overlap
       const [result] = await pool.query(
-        `INSERT INTO articles
+        `INSERT IGNORE INTO articles
           (source_id, status_id, url_hash, title, summary, original_url, image_url, is_breaking, published_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
@@ -345,12 +422,14 @@ async function scrapeSource(source, { sendAlerts = true } = {}) {
           urlHash,
           item.title,
           item.summary,
-          item.original_url,
+          safeUrl,
           imageUrl,
           isBreaking ? 1 : 0,
           item.published_at,
         ]
       );
+
+      if (!result.affectedRows) continue;
 
       const articleId = result.insertId;
       await pool.query(
@@ -377,10 +456,22 @@ async function scrapeSource(source, { sendAlerts = true } = {}) {
           broadcastEvent('new_article', fullRows[0]);
         }
 
-        if (sendAlerts && source.auto_alert && !isInitialRun && alertsSentThisRun < maxAlerts) {
-          await sendArticleAlert(articleId);
-          alertsSentThisRun += 1;
-        }
+        newlyPublishedForAlerts.push({
+          id: articleId,
+          isBreaking,
+          publishedAt: item.published_at ? new Date(item.published_at).getTime() : Date.now(),
+        });
+      }
+    }
+
+    // Send alerts for Breaking & Newest stories first, respecting maxAlerts (0 = alerts off)
+    if (sendAlerts && source.auto_alert && !isInitialRun && maxAlerts > 0 && newlyPublishedForAlerts.length) {
+      newlyPublishedForAlerts.sort((a, b) => {
+        if (a.isBreaking !== b.isBreaking) return b.isBreaking ? 1 : -1;
+        return b.publishedAt - a.publishedAt;
+      });
+      for (const art of newlyPublishedForAlerts.slice(0, maxAlerts)) {
+        await sendArticleAlert(art.id);
       }
     }
 
@@ -476,5 +567,9 @@ module.exports = {
   pruneOldData,
   buildEsanaSummary,
   fetchUrlText,
+  assertPublicHttpUrl,
+  sanitizeHttpUrl,
+  normalizeUrlForHash,
+  matchesBreakingKeywords,
   sha256,
 };
