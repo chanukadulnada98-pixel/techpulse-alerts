@@ -2,7 +2,7 @@ const express = require('express');
 const { pool, getSetting, getLookupId } = require('../config/db');
 const { sseHandler } = require('../services/sse');
 const { isPushConfigured } = require('../services/push');
-const { scrapeAllDueSources, sha256 } = require('../services/scraper');
+const { scrapeAllDueSources, assertPublicHttpUrl, sha256 } = require('../services/scraper');
 
 const router = express.Router();
 
@@ -105,6 +105,15 @@ router.post('/push/subscribe', async (req, res) => {
     const { subscription, categoryIds } = req.body || {};
     if (!subscription || !subscription.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
       return res.status(400).json({ error: 'Invalid Web Push subscription payload' });
+    }
+    // Validate push endpoint is a public HTTPS URL (prevents SSRF via fake push endpoints)
+    try {
+      const epUrl = assertPublicHttpUrl(subscription.endpoint);
+      if (epUrl.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Push endpoint must use HTTPS' });
+      }
+    } catch {
+      return res.status(400).json({ error: 'Invalid push endpoint URL' });
     }
 
     const endpointHash = sha256(subscription.endpoint);
