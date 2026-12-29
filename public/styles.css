@@ -332,8 +332,48 @@ html[data-theme="dark"],
 
 /* ==================== HERO FEATURED SECTION ==================== */
 .hero-section {
+  position: relative;
   padding: 16px 0 14px;
   border-bottom: 1px solid var(--rule);
+}
+
+.hero-slider-wrap {
+  position: relative;
+}
+
+.hero-arrow {
+  display: none;
+}
+
+@media (min-width: 680px) {
+  .hero-arrow {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 6;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--rule-soft);
+    background: var(--surface);
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+    opacity: 0.85;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+  }
+  .hero-arrow:hover {
+    opacity: 1;
+    border-color: var(--ink);
+    transform: translateY(-50%) scale(1.06);
+  }
+  .hero-arrow-prev { left: 8px; }
+  .hero-arrow-next { right: 8px; }
 }
 
 .hero-track {
@@ -343,6 +383,14 @@ html[data-theme="dark"],
   scroll-behavior: smooth;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  cursor: grab;
+  user-select: none;
+}
+
+.hero-track.dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  scroll-behavior: auto;
 }
 
 .hero-track::-webkit-scrollbar {

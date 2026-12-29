@@ -180,32 +180,36 @@ function renderHero() {
   if (state.heroIndex >= heroItems.length) state.heroIndex = 0;
 
   heroCardWrap.innerHTML = `
-    <div class="hero-track">
-      ${heroItems
-        .map((a) => {
-          const imgSrc = getArticleImage(a);
-          const fallbackSrc = pickFallbackImage(a);
-          const thumb = imgSrc
-            ? `<img class="hero-thumb" src="${esc(imgSrc)}" alt="" onerror="if(this.dataset.fbimg && !this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fbimg;}else{this.parentElement.innerHTML=this.dataset.fb;}" data-fbimg="${esc(fallbackSrc || '')}" data-fb="${esc(buildFallbackCover(a))}" />`
-            : buildFallbackCover(a);
-          return `
-            <div class="hero-slide">
-              <article class="hero-card" data-open-id="${a.id}">
-                <div class="hero-thumb-wrap">${thumb}</div>
-                <div class="hero-content">
-                  <div>
-                    <h2 class="hero-title">${esc(a.title)}</h2>
-                    <div class="hero-meta">
-                      ${a.is_breaking ? '<span class="breaking-tag">Breaking</span> &bull; ' : ''}
-                      ${esc(a.source_name)} &bull; ${timeAgo(a.published_at)}
+    <div class="hero-slider-wrap">
+      ${heroItems.length > 1 ? '<button class="hero-arrow hero-arrow-prev" type="button" aria-label="Previous slide">&lsaquo;</button>' : ''}
+      <div class="hero-track">
+        ${heroItems
+          .map((a) => {
+            const imgSrc = getArticleImage(a);
+            const fallbackSrc = pickFallbackImage(a);
+            const thumb = imgSrc
+              ? `<img class="hero-thumb" src="${esc(imgSrc)}" alt="" draggable="false" onerror="if(this.dataset.fbimg && !this.dataset.tried){this.dataset.tried='1';this.src=this.dataset.fbimg;}else{this.parentElement.innerHTML=this.dataset.fb;}" data-fbimg="${esc(fallbackSrc || '')}" data-fb="${esc(buildFallbackCover(a))}" />`
+              : buildFallbackCover(a);
+            return `
+              <div class="hero-slide">
+                <article class="hero-card" data-open-id="${a.id}">
+                  <div class="hero-thumb-wrap">${thumb}</div>
+                  <div class="hero-content">
+                    <div>
+                      <h2 class="hero-title">${esc(a.title)}</h2>
+                      <div class="hero-meta">
+                        ${a.is_breaking ? '<span class="breaking-tag">Breaking</span> &bull; ' : ''}
+                        ${esc(a.source_name)} &bull; ${timeAgo(a.published_at)}
+                      </div>
+                      <p class="hero-summary">${esc(a.summary)} <span class="hero-readmore">Read More</span></p>
                     </div>
-                    <p class="hero-summary">${esc(a.summary)} <span class="hero-readmore">Read More</span></p>
                   </div>
-                </div>
-              </article>
-            </div>`;
-        })
-        .join('')}
+                </article>
+              </div>`;
+          })
+          .join('')}
+      </div>
+      ${heroItems.length > 1 ? '<button class="hero-arrow hero-arrow-next" type="button" aria-label="Next slide">&rsaquo;</button>' : ''}
     </div>
   `;
 
@@ -217,11 +221,60 @@ function renderHero() {
     .join('');
 
   const track = heroCardWrap.querySelector('.hero-track');
+  const prevBtn = heroCardWrap.querySelector('.hero-arrow-prev');
+  const nextBtn = heroCardWrap.querySelector('.hero-arrow-next');
+  if (prevBtn) prevBtn.addEventListener('click', (e) => { e.stopPropagation(); goToHeroSlide(state.heroIndex - 1); });
+  if (nextBtn) nextBtn.addEventListener('click', (e) => { e.stopPropagation(); goToHeroSlide(state.heroIndex + 1); });
+
+  // Mouse click-and-drag sliding on PC
+  let isDown = false;
+  let startX = 0;
+  let startScrollLeft = 0;
+  let draggedDistance = 0;
+
+  track.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    isDown = true;
+    heroPaused = true;
+    draggedDistance = 0;
+    startX = e.pageX;
+    startScrollLeft = track.scrollLeft;
+    track.classList.add('dragging');
+  });
+
+  const endMouseDrag = () => {
+    if (!isDown) return;
+    isDown = false;
+    track.classList.remove('dragging');
+    const threshold = 45;
+    if (draggedDistance > threshold) {
+      goToHeroSlide(state.heroIndex + 1);
+    } else if (draggedDistance < -threshold) {
+      goToHeroSlide(state.heroIndex - 1);
+    } else {
+      goToHeroSlide(state.heroIndex);
+    }
+    setTimeout(() => { heroPaused = false; }, 1200);
+  };
+
+  track.addEventListener('mousemove', (e) => {
+    if (!isDown) return;
+    e.preventDefault();
+    const dx = startX - e.pageX;
+    draggedDistance = dx;
+    track.scrollLeft = startScrollLeft + dx;
+  });
+  track.addEventListener('mouseup', endMouseDrag);
+  track.addEventListener('mouseleave', () => {
+    if (isDown) endMouseDrag();
+    else heroPaused = false;
+  });
 
   // Sync active dot smoothly when user swipes horizontally
   track.addEventListener(
     'scroll',
     () => {
+      if (isDown) return;
       clearTimeout(heroScrollTimer);
       heroScrollTimer = setTimeout(() => {
         if (!track.clientWidth) return;
@@ -239,10 +292,15 @@ function renderHero() {
   track.addEventListener('touchstart', () => (heroPaused = true), { passive: true });
   track.addEventListener('touchend', () => setTimeout(() => (heroPaused = false), 3000), { passive: true });
   track.addEventListener('mouseenter', () => (heroPaused = true));
-  track.addEventListener('mouseleave', () => (heroPaused = false));
 
   heroCardWrap.querySelectorAll('.hero-card').forEach((card, i) => {
-    card.addEventListener('click', () => openDetail(heroItems[i]));
+    card.addEventListener('click', () => {
+      if (Math.abs(draggedDistance) > 10) {
+        draggedDistance = 0;
+        return;
+      }
+      openDetail(heroItems[i]);
+    });
   });
 
   heroDotsEl.querySelectorAll('.hero-dot').forEach((btn) => {
