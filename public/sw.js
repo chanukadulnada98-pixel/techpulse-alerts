@@ -1,10 +1,39 @@
-// Service Worker for TechPulse PWA & Instant Web Push Alerts
-self.addEventListener('install', () => {
+// Service Worker for TechPulse PWA, Offline Shell & Instant Web Push Alerts
+const CACHE_NAME = 'techpulse-shell-v2';
+const SHELL_ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/circuit.js', '/manifest.json', '/icon-192.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS).catch(() => {}))
+  );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+// Network-first fetch handler (passes PWABuilder offline check & keeps news fresh)
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+
+  event.respondWith(
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
+  );
 });
 
 self.addEventListener('push', (event) => {
@@ -25,11 +54,8 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    // Monochrome white badge for the Android status bar
     badge: '/badge-96.png',
-    // Only show a right-side thumbnail when the article has a real news photo (avoids duplicate app icon)
     icon: data.image || undefined,
-    // Expanded big-picture preview on Android
     image: data.image || undefined,
     tag: data.articleId ? `article-${data.articleId}` : 'techpulse-alert',
     renotify: true,
