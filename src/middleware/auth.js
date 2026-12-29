@@ -1,7 +1,20 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { pool } = require('../config/db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-change-this-secret';
+function resolveJwtSecret() {
+  const secret = (process.env.JWT_SECRET || '').trim();
+  if (secret && secret !== 'change-this-to-a-long-random-secret-key') {
+    return secret;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable must be set to a strong secret in production.');
+  }
+  console.warn('[Auth] JWT_SECRET not set — using a temporary random secret for this local dev session.');
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const JWT_SECRET = resolveJwtSecret();
 
 async function requireAdmin(req, res, next) {
   try {
