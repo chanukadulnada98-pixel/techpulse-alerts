@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const { getSslConfig } = require('./db');
@@ -230,7 +231,6 @@ async function ensureDatabaseReady() {
     }
 
     const adminEmail = (process.env.ADMIN_EMAIL || 'admin@techpulse.local').trim().toLowerCase();
-    const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
 
     const [existing] = await connection.query(
       'SELECT id FROM admin_users WHERE email = ? LIMIT 1',
@@ -238,12 +238,19 @@ async function ensureDatabaseReady() {
     );
 
     if (!existing.length) {
+      const configuredPass = (process.env.ADMIN_PASSWORD || '').trim();
+      const isWeak = !configuredPass || configuredPass === 'admin123' || configuredPass === 'CHANGE_ME_STRONG_PASSWORD';
+      const adminPass = isWeak ? crypto.randomBytes(12).toString('base64url') : configuredPass;
       const hash = await bcrypt.hash(adminPass, 10);
       await connection.query(
         'INSERT INTO admin_users (email, display_name, password_hash, role_id, is_active) VALUES (?, ?, ?, 1, 1)',
         [adminEmail, 'Super Admin', hash]
       );
-      console.log(`[DB] Created Super Admin: ${adminEmail}`);
+      if (isWeak) {
+        console.warn(`[DB] ADMIN_PASSWORD was missing/weak. Generated strong one-time Super Admin password for ${adminEmail}: ${adminPass}`);
+      } else {
+        console.log(`[DB] Created Super Admin: ${adminEmail}`);
+      }
     }
   } finally {
     await connection.end();
