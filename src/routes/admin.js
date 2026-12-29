@@ -76,7 +76,7 @@ router.post('/change-password', async (req, res) => {
     );
     const ok = user && (await bcrypt.compare(currentPassword, user.password_hash));
     if (!ok) {
-      return res.status(401).json({ error: 'Current password is incorrect' });
+      return res.status(400).json({ error: 'Current password is incorrect' });
     }
 
     const hash = await bcrypt.hash(newPassword, 10);
