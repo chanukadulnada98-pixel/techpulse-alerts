@@ -36,19 +36,36 @@ function stripHtml(html) {
 }
 
 /**
- * Produce an Esana-style concise 2-sentence summary (max ~240 chars).
+ * Split text into true sentences without breaking on version numbers (126.0.1),
+ * decimals ($1.5M), domains (google.com), or common abbreviations (U.S., Dr., Inc.).
+ */
+function splitSentences(text) {
+  const DOT_TOKEN = '\u0000';
+  const protectedText = text
+    // Protect version numbers & decimals (e.g. 126.0.1, 1.2.3.4, $1.5M) using lookahead so consecutive dots all match
+    .replace(/(\d)\.(?=\d)/g, `$1${DOT_TOKEN}`)
+    // Protect dotted initialisms (e.g. U.S., U.K., e.g., i.e.)
+    .replace(/\b([A-Za-z])\.(?=[A-Za-z]\.)/g, `$1${DOT_TOKEN}`)
+    // Protect common domains / file extensions (e.g. google.com, sub.domain.org, file.exe)
+    .replace(/([a-zA-Z0-9-])\.(?=[a-zA-Z]{2,6}\b)/g, `$1${DOT_TOKEN}`)
+    // Protect common abbreviations
+    .replace(/\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|Inc|Ltd|Corp|Co|vs|etc|e\u0000g|i\u0000e|U\u0000S|U\u0000K|No|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\./gi, `$1${DOT_TOKEN}`);
+
+  const rawParts = protectedText.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) || [protectedText];
+  return rawParts
+    .map((s) => s.replace(/\u0000/g, '.').trim())
+    .filter(Boolean);
+}
+
+/**
+ * Produce an Esana-style concise 2-sentence summary (max ~260 chars).
  */
 function buildEsanaSummary(rawText, fallbackTitle = '') {
   const clean = stripHtml(rawText);
   if (!clean) return fallbackTitle;
 
-  const sentences = clean.match(/[^.!?]+[.!?]+/g);
-  let summary = '';
-  if (sentences && sentences.length) {
-    summary = sentences.slice(0, 2).join(' ').trim();
-  } else {
-    summary = clean;
-  }
+  const sentences = splitSentences(clean);
+  let summary = sentences.length ? sentences.slice(0, 2).join(' ').trim() : clean;
 
   if (summary.length > 260) {
     summary = summary.slice(0, 257).replace(/\s+\S*$/, '') + '...';
@@ -93,33 +110,76 @@ async function fetchOgImage(articleUrl) {
   return null;
 }
 
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MB cap to prevent OOM
+
 function fetchUrlText(targetUrl, redirectsLeft = 3, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
-    const client = targetUrl.startsWith('https') ? https : http;
-    const req = client.get(
-      targetUrl,
-      {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml,*/*' },
-        timeout: timeoutMs,
-      },
-      (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
-          const nextUrl = new URL(res.headers.location, targetUrl).toString();
-          res.resume();
-          return resolve(fetchUrlText(nextUrl, redirectsLeft - 1));
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(String(targetUrl || ''));
+    } catch {
+      return reject(new Error(`Invalid URL: ${targetUrl}`));
+    }
+
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      return reject(new Error(`Unsupported protocol: ${parsedUrl.protocol}`));
+    }
+
+    const client = parsedUrl.protocol === 'https:' ? https : http;
+    let req;
+    try {
+      req = client.get(
+        parsedUrl.toString(),
+        {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml,*/*' },
+          timeout: timeoutMs,
+        },
+        (res) => {
+          try {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+              let nextUrl;
+              try {
+                nextUrl = new URL(res.headers.location, parsedUrl);
+              } catch {
+                res.resume();
+                return reject(new Error(`Malformed redirect URL: ${res.headers.location}`));
+              }
+              if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
+                res.resume();
+                return reject(new Error(`Blocked redirect to unsupported protocol: ${nextUrl.protocol}`));
+              }
+              res.resume();
+              return resolve(fetchUrlText(nextUrl.toString(), redirectsLeft - 1, timeoutMs));
+            }
+
+            if (res.statusCode < 200 || res.statusCode >= 300) {
+              res.resume();
+              return reject(new Error(`HTTP ${res.statusCode} fetching ${parsedUrl.toString()}`));
+            }
+
+            let body = '';
+            let bytes = 0;
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => {
+              bytes += Buffer.byteLength(chunk, 'utf8');
+              if (bytes > MAX_RESPONSE_BYTES) {
+                res.destroy();
+                return reject(new Error('Response exceeded maximum allowed size'));
+              }
+              body += chunk;
+            });
+            res.on('error', reject);
+            res.on('end', () => resolve(body));
+          } catch (err) {
+            res.resume();
+            reject(err);
+          }
         }
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          res.resume();
-          return reject(new Error(`HTTP ${res.statusCode} fetching ${targetUrl}`));
-        }
-        let body = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => {
-          body += chunk;
-        });
-        res.on('end', () => resolve(body));
-      }
-    );
+      );
+    } catch (err) {
+      return reject(err);
+    }
+
     req.on('error', reject);
     req.on('timeout', () => {
       req.destroy(new Error('Request timed out'));
@@ -414,5 +474,7 @@ module.exports = {
   scrapeAllDueSources,
   testScrapeSource,
   pruneOldData,
+  buildEsanaSummary,
+  fetchUrlText,
   sha256,
 };
