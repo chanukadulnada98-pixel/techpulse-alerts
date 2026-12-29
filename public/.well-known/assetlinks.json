@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.techpulse_alerts.twa",
+        "sha256_cert_fingerprints": ["90:04:D2:EC:9C:91:D9:7F:AC:72:54:1E:53:0F:A1:56:32:34:C1:55:1F:77:DE:C7:7D:3A:AD:36:47:0D:BB:83"]
+      }
+    }]
