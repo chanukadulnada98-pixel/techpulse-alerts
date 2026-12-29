@@ -644,8 +644,23 @@ async function renderUsers() {
 async function renderSettings() {
   const data = await api('/api/admin/settings');
   adminMain.innerHTML = `
-    <div class="page-header"><h2>System Settings</h2></div>
+    <div class="page-header"><h2>System Settings &amp; Security</h2></div>
     <div class="panel">
+      <h3>Change My Admin Password</h3>
+      <form id="changePassForm" style="display:flex; flex-direction:column; gap:12px; max-width:420px;">
+        <div class="field">
+          <label>Current Password</label>
+          <input name="currentPassword" type="password" class="input" required />
+        </div>
+        <div class="field">
+          <label>New Password (min 8 characters)</label>
+          <input name="newPassword" type="password" minlength="8" class="input" required />
+        </div>
+        <div><button type="submit" class="btn btn-primary">Update Password</button></div>
+      </form>
+    </div>
+    <div class="panel">
+      <h3>Application Settings</h3>
       <form id="settingsForm" style="display:flex; flex-direction:column; gap:14px; max-width:600px;">
         ${data.settings
           .map(
@@ -660,6 +675,24 @@ async function renderSettings() {
       </form>
     </div>
   `;
+
+  document.getElementById('changePassForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/admin/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: fd.get('currentPassword'),
+          newPassword: fd.get('newPassword'),
+        }),
+      });
+      e.target.reset();
+      showToast('Admin password updated!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
 
   document.getElementById('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
