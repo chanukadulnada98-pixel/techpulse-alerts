@@ -56,6 +56,37 @@ router.post('/login', async (req, res) => {
 // All routes below require Admin JWT
 router.use(requireAdmin);
 
+// Change current admin's own password
+router.post('/change-password', async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current and new password are required' });
+    }
+    if (String(newPassword).length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    }
+    if (String(newPassword) === 'admin123') {
+      return res.status(400).json({ error: 'Please choose a stronger password than admin123' });
+    }
+
+    const [[user]] = await pool.query(
+      'SELECT id, password_hash FROM admin_users WHERE id = ? LIMIT 1',
+      [req.admin.id]
+    );
+    const ok = user && (await bcrypt.compare(currentPassword, user.password_hash));
+    if (!ok) {
+      return res.status(401).json({ error: 'Current password is incorrect' });
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await pool.query('UPDATE admin_users SET password_hash = ? WHERE id = ?', [hash, req.admin.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Current admin session + reference lookup tables (no hardcoding in frontend!)
 router.get('/me', async (req, res) => {
   try {
