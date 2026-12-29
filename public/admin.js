@@ -36,9 +36,9 @@ async function api(path, options = {}) {
     },
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) {
+  if (res.status === 401 && path !== '/api/admin/login' && path !== '/api/admin/change-password') {
     logout();
-    throw new Error('Session expired');
+    throw new Error('Session expired — please sign in again');
   }
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
