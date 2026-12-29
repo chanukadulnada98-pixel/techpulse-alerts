@@ -472,6 +472,9 @@ router.post('/users', requireScreen('users'), async (req, res) => {
     if (!email || !display_name || !password || !role_id) {
       return res.status(400).json({ error: 'All user fields are required' });
     }
+    if (String(password).length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
     const hash = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
       'INSERT INTO admin_users (email, display_name, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)',
@@ -487,7 +490,20 @@ router.put('/users/:id', requireScreen('users'), async (req, res) => {
   try {
     const { display_name, role_id, is_active, password } = req.body || {};
     const id = Number(req.params.id);
+
+    // Prevent disabling or demoting the last active Super Admin
+    const [[targetUser]] = await pool.query('SELECT id, role_id, is_active FROM admin_users WHERE id = ? LIMIT 1', [id]);
+    if (targetUser && targetUser.role_id === 1 && targetUser.is_active === 1 && (!is_active || Number(role_id) !== 1)) {
+      const [[{ count }]] = await pool.query('SELECT COUNT(*) AS count FROM admin_users WHERE role_id = 1 AND is_active = 1');
+      if (count <= 1) {
+        return res.status(400).json({ error: 'Cannot disable or demote the last active Super Admin' });
+      }
+    }
+
     if (password) {
+      if (String(password).length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters' });
+      }
       const hash = await bcrypt.hash(password, 10);
       await pool.query(
         'UPDATE admin_users SET display_name = ?, role_id = ?, is_active = ?, password_hash = ? WHERE id = ?',
