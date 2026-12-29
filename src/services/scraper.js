@@ -36,8 +36,7 @@ const PRIVATE_HOST_PATTERNS = [
   /^172\.(1[6-9]|2\d|3[0-1])\./,
   /^\[?::1\]?$/,
   /^\[?fe80:/i,
-  /^\[?fc/i,
-  /^\[?fd/i,
+  /^\[?f[cd][0-9a-f]{2}:/i,
 ];
 
 function isPrivateHostname(hostname) {
