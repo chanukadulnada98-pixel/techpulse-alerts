@@ -317,14 +317,17 @@ html[data-theme="dark"],
   background: var(--bar-text);
 }
 
-.breaking-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+.cat-tab-breaking {
+  color: var(--accent-red);
+  font-weight: 700;
+}
+
+.cat-tab-breaking.active {
+  color: var(--accent-red);
+}
+
+.cat-tab-breaking.active::before {
   background: var(--accent-red);
-  margin-right: 5px;
-  vertical-align: middle;
 }
 
 /* ==================== HERO FEATURED SECTION ==================== */
